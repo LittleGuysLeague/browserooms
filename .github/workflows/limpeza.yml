@@ -1,5 +1,5 @@
 
-name: Limpeza do Browserooms
+name: Limpeza de arquivos obsoletos
 
 on:
   workflow_dispatch:
@@ -18,42 +18,59 @@ jobs:
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
+
+      - name: Remover arquivos obsoletos
+        run: |
+          set -e
+
+          # Antiga cena que não é usada pelo jogo atual
+          rm -rf public/scene
+
+          # Metadados antigos; preservar o LUT AgX
+          rm -f public/color/view-transform.json
+
+          # Remover o Room Preview e seus arquivos exclusivos
+          rm -f public/reference/modules.json
+          rm -f public/reference/preview.png
+          rm -f public/reference/reference.glb
+          rm -f public/reference/ceiling-radiance.hdr
+          rm -f public/reference/details-radiance.hdr
+          rm -f public/reference/floor-light.hdr
+          rm -f public/reference/reflection.hdr
+          rm -f public/reference/seam-lighting.bin
+
+          # Remover modelos e mapas alternativos antigos
+          rm -f public/continuous/open-columns.glb
+          rm -f public/continuous/open-columns-ceiling.hdr
+          rm -f public/continuous/open-columns-details.hdr
+          rm -f public/continuous/open-columns-floor.hdr
+          rm -f public/continuous/open-columns-walls.hdr
+          rm -f public/continuous/open-gallery.glb
+          rm -f public/continuous/open-gallery-ceiling.hdr
+          rm -f public/continuous/open-gallery-details.hdr
+          rm -f public/continuous/open-gallery-floor.hdr
+          rm -f public/continuous/open-gallery-walls.hdr
+          rm -f public/continuous/open-offset.glb
+          rm -f public/continuous/open-offset-ceiling.hdr
+          rm -f public/continuous/open-offset-details.hdr
+          rm -f public/continuous/open-offset-floor.hdr
+          rm -f public/continuous/open-offset-walls.hdr
 
       - name: Instalar dependências
         run: npm install --package-lock=false
 
-      - name: Verificar funcionamento antes
+      - name: Verificar compilação
         run: npm run build
 
-      - name: Remover arquivos não utilizados
+      - name: Salvar limpeza no GitHub
         run: |
-          for path in \
-            README.md \
-            bun.lock \
-            assets \
-            scripts \
-            tests \
-            deploy \
-            public/modules \
-            public/textures
-          do
-            if [ -e "$path" ]; then
-              git rm -r -- "$path"
-            fi
-          done
-
-      - name: Verificar funcionamento depois
-        run: npm run build
-
-      - name: Salvar limpeza
-        run: |
-          if ! git diff --cached --quiet; then
+          if [ -n "$(git status --porcelain)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "Remove arquivos não utilizados pelo jogo"
+            git add -A
+            git commit -m "Remover arquivos obsoletos do jogo"
             git push
           else
-            echo "Nenhum arquivo para remover."
+            echo "Nenhuma alteração necessária."
           fi
-          
