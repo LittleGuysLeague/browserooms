@@ -1,0 +1,59 @@
+
+name: Limpeza do Browserooms
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Instalar dependências
+        run: npm install --package-lock=false
+
+      - name: Verificar funcionamento antes
+        run: npm run build
+
+      - name: Remover arquivos não utilizados
+        run: |
+          for path in \
+            README.md \
+            bun.lock \
+            assets \
+            scripts \
+            tests \
+            deploy \
+            public/modules \
+            public/textures
+          do
+            if [ -e "$path" ]; then
+              git rm -r -- "$path"
+            fi
+          done
+
+      - name: Verificar funcionamento depois
+        run: npm run build
+
+      - name: Salvar limpeza
+        run: |
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Remove arquivos não utilizados pelo jogo"
+            git push
+          else
+            echo "Nenhum arquivo para remover."
+          fi
+          
