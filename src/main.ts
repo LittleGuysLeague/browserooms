@@ -8,7 +8,6 @@ import { movePlayer } from "./collision";
 import { describeChunk, type Kit } from "./world-layout";
 import { StreamedWorld } from "./streamed-world";
 import { ExplorationMap } from "./exploration-map";
-import { loadWorldAssets } from "./world-assets";
 import { loadReferenceAssets, type ReferenceKit } from "./reference-assets";
 import { LightAmbience } from "./light-ambience";
 import { Footsteps } from "./footsteps";
@@ -187,10 +186,7 @@ async function boot() {
 
   const params = new URLSearchParams(location.search);
   const seed = params.get("seed") ?? "47";
-  const roomPreview = params.get("look") === "room-preview";
-  const continuousLook = params.get("look") !== "original" && !roomPreview;
-  const referenceLook = continuousLook || roomPreview;
-  const kitPath = continuousLook ? "/continuous/" : referenceLook ? "/reference/" : "/modules/";
+  const kitPath = "/continuous/";
   if (seed.length > 128) throw new Error("World seeds must be 128 characters or fewer.");
   const response = await fetch(`${kitPath}modules.json`);
   if (!response.ok || !response.headers.get("content-type")?.includes("json")) {
@@ -199,8 +195,7 @@ async function boot() {
   const manifest = await response.text();
   if (manifest.trimStart().startsWith("<")) throw new Error("The architectural module kit is unavailable.");
   const kit = JSON.parse(manifest) as Kit;
-  const validLayout = kit.version === 1 ? kit.cellSize === 32 : kit.version === 2 && kit.layout === "continuous" && kit.cellSize === 36;
-  if (!validLayout || (continuousLook && kit.version !== 2) || !Array.isArray(kit.templates) || !kit.templates.length) {
+  if (kit.version !== 2 || kit.layout !== "continuous" || kit.cellSize !== 36 || !Array.isArray(kit.templates) || !kit.templates.length) {
     throw new Error("The architectural module manifest is invalid.");
   }
   for (const template of kit.templates) {
@@ -225,22 +220,10 @@ async function boot() {
     progress.value = loaded;
     loadLabel.textContent = `Loading baked lighting · ${loaded} / ${total}`;
   };
-  const [colorBuffer, details] = await Promise.all([
-    fetch("/color/agx-medium-high.bin").then((res) => {
-      if (!res.ok) throw new Error("The Blender color transform could not be loaded.");
-      return res.arrayBuffer();
-    }),
-    referenceLook ? Promise.resolve(null) : Promise.all([
-      new THREE.TextureLoader(manager).loadAsync("/textures/wallpaper-detail.png"),
-      new THREE.TextureLoader(manager).loadAsync("/textures/carpet-detail.png"),
-    ]),
-  ]);
-  for (const detail of details ?? []) {
-    detail.wrapS = detail.wrapT = THREE.RepeatWrapping;
-    detail.colorSpace = THREE.NoColorSpace;
-    detail.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    detail.needsUpdate = true;
-  }
+  const colorBuffer = await fetch("/color/agx-medium-high.bin").then((res) => {
+    if (!res.ok) throw new Error("The Blender color transform could not be loaded.");
+    return res.arrayBuffer();
+  });
   if (colorBuffer.byteLength !== 64 ** 3 * 8) throw new Error("The Blender color transform is incomplete.");
   const viewLut = new THREE.Data3DTexture(new Uint16Array(colorBuffer), 64, 64, 64);
   viewLut.type = THREE.HalfFloatType;
@@ -249,14 +232,12 @@ async function boot() {
   viewLut.magFilter = THREE.LinearFilter;
   viewLut.needsUpdate = true;
   output.uniforms.viewLut.value = viewLut;
-  const assets = referenceLook
-    ? await loadReferenceAssets(kit as ReferenceKit, manager, renderer, kitPath)
-    : await loadWorldAssets(kit, manager, renderer, details![0], details![1]);
-  const worldSeed = continuousLook ? `continuous:${seed}` : referenceLook ? `reference:${seed}` : seed;
+  const assets = await loadReferenceAssets(kit as ReferenceKit, manager, renderer, kitPath);
+  const worldSeed = `continuous:${seed}`;
   const world = new StreamedWorld(kit, worldSeed, assets.prototypes);
   const explorationMap = new ExplorationMap(element<HTMLCanvasElement>("exploration-map"), world);
   scene.add(world.root);
-  if (continuousLook) flicker = new LightFlicker(camera, world, () => ambience.bus, updateAudioButton, reducedMotion, assets.prototypes.values());
+  flicker = new LightFlicker(camera, world, () => ambience.bus, updateAudioButton, reducedMotion, assets.prototypes.values());
 
   function setView(view: View) {
     explorationMap.resetTrail();
@@ -527,7 +508,7 @@ async function boot() {
     get ready() { return ready; },
     get state() { return {
       position: camera.position.toArray(), rotation: camera.rotation.toArray(), active, entered,
-      look: continuousLook ? "continuous" : referenceLook ? "reference" : "original",
+      look: "continuous",
       bakedMeshes: assets.meshCount, atlases: assets.atlasCount, bake: kit.bake,
       world: world.stats,
       explorationMap: explorationMap.diagnostics,
