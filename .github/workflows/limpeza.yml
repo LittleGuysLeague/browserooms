@@ -1,5 +1,5 @@
 
-name: Limpeza de arquivos obsoletos
+name: Limpeza definitiva do sistema antigo
 
 on:
   workflow_dispatch:
@@ -20,56 +20,186 @@ jobs:
         with:
           node-version: 22
 
-      - name: Remover arquivos obsoletos
+      - name: Remover caminhos antigos do código
         run: |
-          set -e
+          set -euo pipefail
 
-          # Antiga cena que não é usada pelo jogo atual
-          rm -rf public/scene
+          python3 - <<'PY'
+          from pathlib import Path
 
-          # Metadados antigos; preservar o LUT AgX
-          rm -f public/color/view-transform.json
+          path = Path("src/main.ts")
+          source = path.read_text()
 
-          # Remover o Room Preview e seus arquivos exclusivos
-          rm -f public/reference/modules.json
-          rm -f public/reference/preview.png
-          rm -f public/reference/reference.glb
-          rm -f public/reference/ceiling-radiance.hdr
-          rm -f public/reference/details-radiance.hdr
-          rm -f public/reference/floor-light.hdr
-          rm -f public/reference/reflection.hdr
-          rm -f public/reference/seam-lighting.bin
+          def replace_once(old, new):
+              global source
+              count = source.count(old)
+              if count != 1:
+                  raise SystemExit(
+                      f"ABORTADO: trecho esperado apareceu {count} vezes. "
+                      "Nenhuma alteração será salva."
+                  )
+              source = source.replace(old, new)
 
-          # Remover modelos e mapas alternativos antigos
-          rm -f public/continuous/open-columns.glb
-          rm -f public/continuous/open-columns-ceiling.hdr
-          rm -f public/continuous/open-columns-details.hdr
-          rm -f public/continuous/open-columns-floor.hdr
-          rm -f public/continuous/open-columns-walls.hdr
-          rm -f public/continuous/open-gallery.glb
-          rm -f public/continuous/open-gallery-ceiling.hdr
-          rm -f public/continuous/open-gallery-details.hdr
-          rm -f public/continuous/open-gallery-floor.hdr
-          rm -f public/continuous/open-gallery-walls.hdr
-          rm -f public/continuous/open-offset.glb
-          rm -f public/continuous/open-offset-ceiling.hdr
-          rm -f public/continuous/open-offset-details.hdr
-          rm -f public/continuous/open-offset-floor.hdr
-          rm -f public/continuous/open-offset-walls.hdr
+          replace_once(
+              'import { loadWorldAssets } from "./world-assets";\n',
+              ''
+          )
 
-      - name: Instalar dependências
-        run: npm install --package-lock=false
+          replace_once(
+              '''  const params = new URLSearchParams(location.search);
+            const seed = params.get("seed") ?? "47";
+            const roomPreview = params.get("look") === "room-preview";
+            const continuousLook = params.get("look") !== "original" && !roomPreview;
+            const referenceLook = continuousLook || roomPreview;
+            const kitPath = continuousLook ? "/continuous/" : referenceLook ? "/reference/" : "/modules/";''',
+              '''  const params = new URLSearchParams(location.search);
+            const seed = params.get("seed") ?? "47";
+            const kitPath = "/continuous/";'''
+          )
+
+          replace_once(
+              '''  const validLayout = kit.version === 1 ? kit.cellSize === 32 : kit.version === 2 && kit.layout === "continuous" && kit.cellSize === 36;
+            if (!validLayout || (continuousLook && kit.version !== 2) || !Array.isArray(kit.templates) || !kit.templates.length) {''',
+              '''  if (kit.version !== 2 || kit.layout !== "continuous" || kit.cellSize !== 36 || !Array.isArray(kit.templates) || !kit.templates.length) {'''
+          )
+
+          replace_once(
+              '''  const [colorBuffer, details] = await Promise.all([
+              fetch("/color/agx-medium-high.bin").then((res) => {
+                if (!res.ok) throw new Error("The Blender color transform could not be loaded.");
+                return res.arrayBuffer();
+              }),
+              referenceLook ? Promise.resolve(null) : Promise.all([
+                new THREE.TextureLoader(manager).loadAsync("/textures/wallpaper-detail.png"),
+                new THREE.TextureLoader(manager).loadAsync("/textures/carpet-detail.png"),
+              ]),
+            ]);
+            for (const detail of details ?? []) {
+              detail.wrapS = detail.wrapT = THREE.RepeatWrapping;
+              detail.colorSpace = THREE.NoColorSpace;
+              detail.anisotropy = renderer.capabilities.getMaxAnisotropy();
+              detail.needsUpdate = true;
+            }''',
+              '''  const colorBuffer = await fetch("/color/agx-medium-high.bin").then((res) => {
+              if (!res.ok) throw new Error("The Blender color transform could not be loaded.");
+              return res.arrayBuffer();
+            });'''
+          )
+
+          replace_once(
+              '''  const assets = referenceLook
+              ? await loadReferenceAssets(kit as ReferenceKit, manager, renderer, kitPath)
+              : await loadWorldAssets(kit, manager, renderer, details![0], details![1]);
+            const worldSeed = continuousLook ? `continuous:${seed}` : referenceLook ? `reference:${seed}` : seed;''',
+              '''  const assets = await loadReferenceAssets(kit as ReferenceKit, manager, renderer, kitPath);
+            const worldSeed = `continuous:${seed}`;'''
+          )
+
+          replace_once(
+              '''  if (continuousLook) flicker = new LightFlicker(camera, world, () => ambience.bus, updateAudioButton, reducedMotion, assets.prototypes.values());''',
+              '''  flicker = new LightFlicker(camera, world, () => ambience.bus, updateAudioButton, reducedMotion, assets.prototypes.values());'''
+          )
+
+          replace_once(
+              '''        look: continuousLook ? "continuous" : referenceLook ? "reference" : "original",''',
+              '''        look: "continuous",'''
+          )
+
+          if any(term in source for term in (
+              "roomPreview",
+              "continuousLook",
+              "referenceLook",
+              "loadWorldAssets",
+              "/textures/",
+              "/modules/"
+          )):
+              raise SystemExit("ABORTADO: ainda existem caminhos antigos no main.ts.")
+
+          path.write_text(source)
+          print("Código antigo removido com verificações concluídas.")
+          PY
+
+      - name: Remover arquivos exclusivos do sistema antigo
+        run: |
+          set -euo pipefail
+
+          rm -f src/world-assets.ts
+          rm -f src/surface-detail.ts
+
+          rm -f public/reference/carpet-albedo.png
+          rm -f public/reference/carpet-normal.png
+          rm -f public/reference/carpet-roughness.png
+
+          rm -f public/reference/wall-albedo.png
+          rm -f public/reference/wall-normal.png
+          rm -f public/reference/wall-roughness.png
+
+          rm -f public/reference/ceiling-refined-light.hdr
+          rm -f public/reference/reference-ceiling-refined.glb
+          rm -f public/reference/walls-light.hdr
+
+      - name: Conferir todos os arquivos do Continuous
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          root = Path("public/continuous")
+          kit = json.loads((root / "modules.json").read_text())
+          required = set()
+
+          for template in kit["templates"]:
+              required.add(template["geometry"])
+              for atlas in template["radiance"]:
+                  required.add(atlas["file"])
+
+          for material in kit["materials"].values():
+              if material["kind"] == "pbr":
+                  for key in ("albedo", "normal", "roughness", "lightmap"):
+                      if key in material:
+                          required.add(material[key])
+              elif material["kind"] == "radiance":
+                  required.add(material["radiance"])
+
+          if kit.get("environment"):
+              required.add(kit["environment"])
+
+          for profile in kit.get("edgeProfiles", {}).values():
+              required.add(profile["file"])
+
+          missing = []
+          for item in sorted(required):
+              target = (root / item).resolve()
+              if not target.is_file():
+                  missing.append(item)
+
+          if missing:
+              print("ERRO: arquivos exigidos pelo Continuous estão ausentes:")
+              for item in missing:
+                  print(" -", item)
+              raise SystemExit(1)
+
+          print(f"Verificação concluída: {len(required)} referências encontradas.")
+          PY
 
       - name: Verificar compilação
-        run: npm run build
+        run: |
+          set -euo pipefail
+          npm install --package-lock=false
+          git diff --check
+          npm run build
 
       - name: Salvar limpeza no GitHub
         run: |
+          set -euo pipefail
+
           if [ -n "$(git status --porcelain)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add -A
-            git commit -m "Remover arquivos obsoletos do jogo"
+            git commit -m "Remover sistema antigo e arquivos obsoletos"
             git push
           else
             echo "Nenhuma alteração necessária."
