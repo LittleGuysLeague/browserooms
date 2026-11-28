@@ -138,9 +138,29 @@ jobs:
 
           replace_once(
               "src/main.ts",
-              'const performanceLabel = element<HTMLOutputElement>("performance");\n',
+              '    element("touch-hint").textContent = touch ? "Drag the scene to look" : "Drag to look · WASD to walk";\n',
               "",
-              "remover referência ao indicador de desempenho",
+              "remover atualização da dica de toque",
+          )
+          replace_once(
+              "src/main.ts",
+              "  let frameTime = 0;\n  let frameCount = 0;\n  let averageMs = 0;\n",
+              "",
+              "remover variáveis do indicador de desempenho",
+          )
+          replace_once(
+              "src/main.ts",
+              "    frameTime += elapsed;\n"
+              "    frameCount++;\n"
+              "    if (frameTime >= 1) {\n"
+              "      averageMs = frameTime * 1000 / frameCount;\n"
+              "      performanceLabel.textContent = vhs.enabled\n"
+              "        ? `${vhs.diagnostics.tapeFps > 0 ? `${Math.round(vhs.diagnostics.tapeFps)} fps tape · ` : \"\"}${Math.round(vhs.diagnostics.latencyMs)} ms processing`\n"
+              "        : `${Math.round(1000 / averageMs)} fps · ${Math.round(canvas.width)} × ${Math.round(canvas.height)}`;\n"
+              "      frameTime = 0; frameCount = 0;\n"
+              "    }\n",
+              "",
+              "remover atualização do indicador de desempenho",
           )
           # 5. Retirar o amortecimento de zoom: a câmera não tem mais zoom variável.
           replace_once(
