@@ -289,7 +289,7 @@ async function boot() {
   let clickY = 0;  
   let dragged = false;
   canvas.addEventListener("pointerdown", (event) => {
-    if (!active || event.button !== 0 || !event.isPrimary || dragId !== null) return;
+    if (!active || event.button !== 0 || dragId !== null) return;
     clickX = event.clientX; clickY = event.clientY; dragged = false;
     if (controls.isLocked) return;
     dragId = event.pointerId; dragX = event.clientX; dragY = event.clientY;
