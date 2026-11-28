@@ -15,7 +15,10 @@ export type FrameRequest = {
   width: number;
   height: number;
   frameNumber: number;
-  settings: Record<string, number | boolean>;
+  /** Names the preset settings. The same key always stands for the same settings. */
+  settingsKey: string;
+  /** Sent only the first time a key reaches this worker instance; the worker remembers it. */
+  settings?: Record<string, number | boolean>;
   capturedAt: number;
 };
 
@@ -26,9 +29,37 @@ const scope = self as unknown as {
 };
 let engine: ReturnType<typeof initialize> | undefined;
 let busy = false;
-let currentSettings = '';
+let currentSettingsKey = '';
 let canvas: OffscreenCanvas | undefined;
 let context: OffscreenCanvasRenderingContext2D | undefined;
+
+// Output frame, reused between frames so no multi-megabyte buffer is allocated per frame.
+// The busy guard keeps it exclusive until createImageBitmap has finished reading it.
+const littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+let outputImage: ImageData | undefined;
+let outputWords: Uint32Array | undefined;
+
+/** Copies the ntsc-rs RGBX output into the reusable ImageData, forcing alpha to 255. */
+function copyOpaque(memory: { readonly buffer: ArrayBufferLike }, ptr: number, length: number,
+                    width: number, height: number): ImageData {
+  if (!outputImage || outputImage.width !== width || outputImage.height !== height) {
+    outputImage = new ImageData(width, height);
+    const data = outputImage.data;
+    outputWords = littleEndian && data.byteOffset % 4 === 0
+      ? new Uint32Array(data.buffer, data.byteOffset, data.length >> 2) : undefined;
+  }
+  const image = outputImage;
+  // Read memory.buffer only after any JS allocation above; the view must be created fresh each frame.
+  image.data.set(new Uint8ClampedArray(memory.buffer, ptr, length));
+  const words = outputWords;
+  if (words) {
+    for (let index = 0; index < words.length; index++) words[index] |= 0xff000000;
+  } else {
+    const bytes = image.data;
+    for (let index = 3; index < bytes.length; index += 4) bytes[index] = 255;
+  }
+  return image;
+}
 
 async function initialize() {
   const { memory } = await init({ module_or_path: wasmUrl });
@@ -49,6 +80,7 @@ scope.addEventListener('message', async ({ data: request }) => {
       scope.postMessage({ type: 'ready', engine: 'ntsc-rs', revision });
     } catch (error) {
       engine = undefined;
+      currentSettingsKey = '';
       scope.postMessage({ type: 'error', message: String(error) });
     }
     return;
@@ -71,11 +103,12 @@ scope.addEventListener('message', async ({ data: request }) => {
       throw new Error('Invalid ntsc-rs frame dimensions or frame number');
     }
     const { effect, settingsList, defaults, memory } = await (engine ??= initialize());
-    const json = JSON.stringify({ ...defaults, ...request.settings, version: 1 });
-    if (json !== currentSettings) {
+    if (request.settingsKey !== currentSettingsKey) {
+      if (!request.settings) throw new Error('ntsc-rs received an unknown settings key without settings');
+      const json = JSON.stringify({ ...defaults, ...request.settings, version: 1 });
       // setEffectSettings consumes the configurator; freeing it again would double-free.
       effect.setEffectSettings(settingsList.settingsFromJSON(json));
-      currentSettings = json;
+      currentSettingsKey = request.settingsKey;
     }
 
     let copied = false;
@@ -111,9 +144,8 @@ scope.addEventListener('message', async ({ data: request }) => {
       throw new Error('Unexpected ntsc-rs output dimensions');
     }
     // Own the pixels before any allocation/await, and explicitly make RGBX opaque RGBA.
-    const rgba = new Uint8ClampedArray(memory.buffer, output.ptr, output.len).slice();
-    for (let index = 3; index < rgba.length; index += 4) rgba[index] = 255;
-    bitmap = await createImageBitmap(new ImageData(rgba, width, height), {
+    const image = copyOpaque(memory, output.ptr, output.len, width, height);
+    bitmap = await createImageBitmap(image, {
       premultiplyAlpha: 'none', colorSpaceConversion: 'none',
     });
     scope.postMessage({ type: 'frame', id, generation, bitmap, capturedAt,
