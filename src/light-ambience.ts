@@ -1,3 +1,4 @@
+
 import type { Collider } from "./collision";
 import type { LightEmitter } from "./world-layout";
 import { Vector3, type Camera } from "three";
@@ -55,6 +56,8 @@ export class LightAmbience {
   private forward = new Vector3();
   private up = new Vector3();
   private level: ReturnType<typeof lightAudioLevel> = { gain: BASE_GAIN, lightId: null, distance: null };
+  /** Bumped by every start() and by every "off" toggle, so an older pending start() can tell it was cancelled or replaced. */
+  private generation = 0;
 
   constructor(private changed: () => void) {}
 
@@ -73,6 +76,7 @@ export class LightAmbience {
 
   async start() {
     if (!this.enabled) return;
+    const run = ++this.generation;
     try {
       const bus = this.ensureBus();
       if (!this.media) {
@@ -91,12 +95,20 @@ export class LightAmbience {
       // Both calls happen in the click handler before any await, preserving user activation.
       if (this.media!.error) this.media!.load();
       await Promise.all([bus.context.resume(), this.media!.play()]);
+      if (run !== this.generation || !this.enabled) {
+        // The user turned Sound off (or a newer start() took over) while we were waiting.
+        // Only stop the media when sound is off; a newer start() owns playback otherwise.
+        if (!this.enabled) this.media?.pause();
+        return;
+      }
       this.started = true;
       this.error = null;
       if (document.hidden) this.visibilityChanged();
       else this.applyGain();
       this.changed();
     } catch (error) {
+      // A cancelled or replaced start() (e.g. pause() aborting play()) is not a real failure.
+      if (run !== this.generation || !this.enabled) return;
       if (document.hidden) return;
       this.error = error instanceof Error ? error.message : "Tap to enable sound.";
       this.changed();
@@ -104,15 +116,19 @@ export class LightAmbience {
   }
 
   toggle() {
-    if (!this.started || this.error) {
-      this.enabled = true;
+    this.enabled = !this.enabled;
+    if (this.enabled) {
       void this.start();
     } else {
-      this.enabled = !this.enabled;
-      if (this.enabled) void this.start();
-      this.applyGain();
-      this.changed();
+      // Invalidate any start() still waiting on resume()/play().
+      this.generation++;
+      // A stale error from a previous attempt must not outlive the "off" state.
+      this.error = null;
+      // Pause ambience whenever Sound is turned off.
+      this.media?.pause();
     }
+    this.applyGain();
+    this.changed();
   }
 
   update(position: Position, lights: LightEmitter[], colliders: Collider[], failure?: { id: string; brightness: number; ids?: string[] }) {
@@ -172,4 +188,5 @@ export class LightAmbience {
       nearestLight: this.level.lightId, distance: this.level.distance, error: this.error,
     };
   }
-}
+  }
+        
