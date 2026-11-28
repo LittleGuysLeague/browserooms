@@ -36,6 +36,8 @@ export class VhsPlayer {
   private frameWindowCount = 0;
   private tapeFps = 0;
   private preferVideoFrame = typeof VideoFrame !== "undefined";
+  /** Settings key the current worker already holds; its settings are not sent again. */
+  private settingsSentKey: string | null = null;
 
   constructor(private source: HTMLCanvasElement, private view: HTMLCanvasElement, private changed: () => void) {
     this.bitmapContext = view.getContext("bitmaprenderer");
@@ -65,6 +67,7 @@ export class VhsPlayer {
       if (!this.bitmapContext && !this.context2d) throw new Error("This browser cannot display processed video frames.");
       const worker = new Worker(new URL("./engine.worker.ts", import.meta.url), { type: "module" });
       this.worker = worker;
+      this.settingsSentKey = null;
       worker.onmessage = (event: MessageEvent<WorkerReply>) => {
         if (this.worker === worker && !this.disposed) this.receive(event.data);
         else if (event.data.type === "frame") event.data.bitmap.close();
@@ -99,8 +102,11 @@ export class VhsPlayer {
         return;
       }
       try {
+        const { id: settingsKey, settings, fps } = this.preset;
         this.worker.postMessage({ type: "frame", id, generation, frame, width, height,
-          frameNumber: Math.floor(now * this.preset.fps / 1000), settings: this.preset.settings, capturedAt: now }, [frame]);
+          frameNumber: Math.floor(now * fps / 1000), settingsKey,
+          settings: this.settingsSentKey === settingsKey ? undefined : settings, capturedAt: now }, [frame]);
+        this.settingsSentKey = settingsKey;
       } catch (error) {
         frame.close();
         this.fail(error instanceof Error ? error.message : String(error));
