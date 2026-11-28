@@ -94,7 +94,6 @@ jobs:
               "public/continuous/open-offset-floor-no-baseboards.hdr",
           ):
               remove_file(path)
-
           # 4. Limpar a interface que já não é exibida nem tem função.
           replace_once(
               "index.html",
@@ -109,52 +108,33 @@ jobs:
               "remover dica de toque permanentemente escondida",
           )
 
+          # Limpar estilos órfãos e regras redundantes.
+          replace_once(
+              "src/style.css",
+              "h1, h2 { font-size: 15px; font-weight: 500; letter-spacing: -0.015em; margin: 0; }",
+              "h1 { font-size: 15px; font-weight: 500; letter-spacing: -0.015em; margin: 0; }",
+              "remover seletor h2 sem elemento correspondente",
+          )
+          replace_once(
+              "src/style.css",
+              "#performance { display: block; margin-top: 16px; font-size: 12px; }\n",
+              "",
+              "remover estilo do indicador excluído",
+          )
+          replace_once(
+              "src/style.css",
+              "#touch-hint { display: none; }\n",
+              "",
+              "remover estilo da dica de toque excluída",
+          )
+          replace_once(
+              "src/style.css",
+              "body.walking:not(.touch) #walk-actions { visibility: hidden; }\n",
+              "",
+              "remover regra redundante de visibilidade",
+          )
+
           main = Path("src/main.ts")
-          source = main.read_text(encoding="utf-8")
-
-          def main_replace(old, new, label):
-              global source
-              count = source.count(old)
-              if count != 1:
-                  raise SystemExit(
-                      f"ABORTADO: {label}: esperado 1 trecho em src/main.ts, encontrado {count}."
-                  )
-              source = source.replace(old, new, 1)
-              print(f"OK: {label}")
-
-          main_replace(
-              'const performanceLabel = element<HTMLOutputElement>("performance");\n',
-              "",
-              "remover referência ao indicador de desempenho",
-          )
-          main_replace(
-              "// Fixed image settings: Native (100%) resolution.\nconst resolution = 1;\n",
-              "",
-              "remover multiplicador de resolução fixado em 1",
-          )
-          main_replace(
-              ": nativeRatio * resolution;",
-              ": nativeRatio;",
-              "simplificar cálculo de resolução sem alterar a resolução nativa",
-          )
-          main_replace(
-              '  element("touch-hint").textContent = touch ? "Drag the scene to look" : "Drag to look · WASD to walk";\n',
-              "",
-              "remover atualização da dica de toque inexistente",
-          )
-          main_replace(
-              '  const motion = new CameraMotion(camera, reducedMotion);',
-              '  const motion = new CameraMotion(camera);',
-              "remover argumento que CameraMotion não utiliza",
-          )
-          main_replace(
-              '      performanceLabel.textContent = vhs.enabled\n'
-              '        ? `${vhs.diagnostics.tapeFps > 0 ? `${Math.round(vhs.diagnostics.tapeFps)} fps tape · ` : ""}${Math.round(vhs.diagnostics.latencyMs)} ms processing`\n'
-              '        : `${Math.round(1000 / averageMs)} fps · ${Math.round(canvas.width)} × ${Math.round(canvas.height)}`;\n',
-              "",
-              "remover atualização do indicador escondido e manter diagnóstico interno",
-          )
-          main.write_text(source, encoding="utf-8")
 
           # 5. Retirar o amortecimento de zoom: a câmera não tem mais zoom variável.
           replace_once(
