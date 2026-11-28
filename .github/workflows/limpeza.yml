@@ -136,6 +136,12 @@ jobs:
 
           main = Path("src/main.ts")
 
+          replace_once(
+              "src/main.ts",
+              'const performanceLabel = element<HTMLOutputElement>("performance");\n',
+              "",
+              "remover referência ao indicador de desempenho",
+          )
           # 5. Retirar o amortecimento de zoom: a câmera não tem mais zoom variável.
           replace_once(
               "src/camera-motion.ts",
