@@ -11,14 +11,12 @@ import { ExplorationMap } from "./exploration-map";
 import { loadReferenceAssets, type ReferenceKit } from "./reference-assets";
 import { LightAmbience } from "./light-ambience";
 import { Footsteps } from "./footsteps";
-import { CamcorderZoom } from "./camcorder-zoom";
 import { LightFlicker } from "./light-flicker";
-import { CameraMotion, WALK_STYLES, STAND_STYLES } from "./camera-motion";
+import { CameraMotion } from "./camera-motion";
 import { DistantSteps } from "./distant-steps";
 import { DistantAlarm } from "./distant-alarm";
-import { Soundtrack } from "./soundtrack";
 import { VhsPlayer } from "./vhs/player";
-import { getVhsPreset, VHS_PRESETS } from "./vhs/presets";
+import { getVhsPreset } from "./vhs/presets";
 import "./style.css";
 
 type View = { name?: string; position: [number, number, number]; yaw: number; pitch: number };
@@ -26,12 +24,10 @@ type View = { name?: string; position: [number, number, number]; yaw: number; pi
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = element<HTMLCanvasElement>("scene");
 const toolbar = element("toolbar");
-const settings = element("settings");
 const explore = element<HTMLButtonElement>("explore");
 const enter = element<HTMLButtonElement>("enter");
 const title = element("title");
 const leave = element<HTMLButtonElement>("leave");
-const settingsButton = element<HTMLButtonElement>("settings-button");
 const loadLabel = element("load-label");
 const progress = element<HTMLProgressElement>("load-progress");
 const performanceLabel = element<HTMLOutputElement>("performance");
@@ -44,14 +40,14 @@ const velocity = new THREE.Vector2();
 const stickInput = new THREE.Vector2();
 let active = false;
 let entered = false;
-let resolution = 1;
+// Fixed image settings: Native (100%) resolution.
+const resolution = 1;
 let eyeHeight = 1.65;
 let frameTime = 0;
 let frameCount = 0;
 let averageMs = 0;
 let ready = false;
 
-element<HTMLSelectElement>("resolution").value = String(resolution);
 if (touch) element("help").textContent = "Drag to look · Use the stick to walk";
 
 function showError(message: string) {
@@ -77,39 +73,36 @@ async function boot() {
   const camera = new THREE.PerspectiveCamera(65, 1, 0.05, 60);
   camera.rotation.order = "YXZ";
   const motion = new CameraMotion(camera, reducedMotion);
-  for (const [kind, styles] of [["walking", WALK_STYLES], ["standing", STAND_STYLES]] as const) {
-    const select = element<HTMLSelectElement>(`${kind}-motion`);
-    for (const [id, style] of Object.entries(styles)) select.add(new Option(style.label, id));
-    select.value = motion[kind];
-    select.addEventListener("change", () => motion.select(kind, select.value));
-  }
   const controls = new PointerLockControls(camera, canvas);
   controls.pointerSpeed = 0.72;
   controls.minPolarAngle = 0.15;
   controls.maxPolarAngle = Math.PI - 0.15;
   const audioButton = element<HTMLButtonElement>("audio-toggle");
   function updateAudioButton() {
-    audioButton.textContent = ambience.error ? "Retry sound" : !ambience.started ? "Enable sound" : ambience.enabled ? "Sound on" : "Sound off";
-    audioButton.setAttribute("aria-pressed", String(ambience.started && ambience.enabled && !ambience.error));
-    audioButton.title = ambience.error ?? music.error ?? footsteps.error ?? zoom.error ?? distant.error ?? alarm.error ?? flicker?.error ?? "Soundtrack and scene sound";
+    audioButton.textContent = ambience.error ? "Retry sound" : ambience.enabled ? "Sound on" : "Sound off";
+    audioButton.setAttribute("aria-pressed", String(ambience.enabled && !ambience.error));
+    audioButton.title = ambience.error ?? footsteps.error ?? distant.error ?? alarm.error ?? flicker?.error ?? "Scene sound";
   }
   const ambience = new LightAmbience(updateAudioButton);
-  const music = new Soundtrack(() => ambience.ensureBus());
-  music.startIntro();
   const footsteps = new Footsteps(() => ambience.bus, updateAudioButton);
-  const zoom = new CamcorderZoom(camera, () => ambience.bus, updateAudioButton);
   const distant = new DistantSteps(camera, () => ambience.bus, updateAudioButton);
   const alarm = new DistantAlarm(camera, () => ambience.bus, updateAudioButton, () => world, scene);
   const alarmHint = element("alarm-hint");
   alarmHint.textContent = touch ? "Tap the alarm to silence" : "Click or F to silence";
   let flicker: LightFlicker | null = null;
-  audioButton.addEventListener("click", () => { ambience.toggle(); if (ambience.enabled) music.resume(); void footsteps.prepare(); void zoom.prepare(); void distant.prepare(); void alarm.prepare(); void flicker?.prepare(); });
-  title.addEventListener("pointerdown", () => music.resume());
+  // Single entry point for the Sound button and the M shortcut, so both stay in sync.
+  function toggleSound() {
+    ambience.toggle();
+    void footsteps.prepare(); void distant.prepare(); void alarm.prepare(); void flicker?.prepare();
+    updateAudioButton();
+  }
+  audioButton.addEventListener("click", toggleSound);
 
   // MSAA must be on the offscreen target, not only the canvas, when using a composer.
   const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: touch ? 2 : 4 });
   const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
+  // Fixed image settings: soft light bloom on.
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.018, 0.12, 2.0);
   composer.addPass(bloom);
   // The LUT includes Blender's view, contrast look, and sRGB transfer exactly once.
@@ -127,37 +120,11 @@ async function boot() {
       }`,
   });
   composer.addPass(output);
-  const grain = new ShaderPass({
-    uniforms: { tDiffuse: { value: null }, time: { value: 0 } },
-    vertexShader: `varying vec2 vUv;
-      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `uniform sampler2D tDiffuse; uniform float time; varying vec2 vUv;
-      void main() {
-        vec3 color = texture2D(tDiffuse, vUv).rgb;
-        float noise = fract(sin(dot(gl_FragCoord.xy + mod(floor(time * 24.0), 1000.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-        color += noise * 0.023 * (1.0 - 0.65 * dot(color, vec3(0.2126, 0.7152, 0.0722)));
-        gl_FragColor = vec4(color, 1.0);
-      }`,
-  });
-  grain.enabled = false;
-  composer.addPass(grain);
 
-  const presetSelect = element<HTMLSelectElement>("vhs-preset");
-  for (const preset of VHS_PRESETS) presetSelect.add(new Option(preset.label, preset.id));
   let renderSize = "";
   const vhs = new VhsPlayer(canvas, element<HTMLCanvasElement>("vhs-view"), () => {
-    presetSelect.value = vhs.preset.id;
-    element("clean-options").hidden = vhs.enabled;
-    grain.enabled = !vhs.enabled && element<HTMLInputElement>("grain").checked;
-    element("vhs-status").textContent = vhs.error
-      ? `VHS unavailable. Clean view restored. ${vhs.error}`
-      : vhs.enabled ? (vhs.diagnostics.ready ? "ntsc-rs · 480-line tape processing" : "Starting ntsc-rs...")
-        : "Original scene, without tape processing";
+    if (vhs.error) console.warn("VHS unavailable. Clean view restored.", vhs.error);
     resize();
-  });
-  presetSelect.addEventListener("change", () => {
-    vhs.setPreset(presetSelect.value);
-    try { localStorage.setItem("backrooms.vhs-preset.v1", presetSelect.value); } catch { /* Storage is optional. */ }
   });
 
   function resize() {
@@ -177,11 +144,9 @@ async function boot() {
     camera.updateProjectionMatrix();
     vhs.invalidate();
   }
-  window.addEventListener("resize", resize);
-  let savedPreset: string | null = null;
-  try { savedPreset = localStorage.getItem("backrooms.vhs-preset.v1"); } catch { /* Use the default. */ }
-  vhs.setPreset(getVhsPreset(savedPreset ?? (reducedMotion ? "fresh" : "camcorder")).id);
-  element("vhs-controls").hidden = false;
+  window.addEventListener("resize", resize);  
+  // Fixed image setting: VHS Camcorder (SP). Saved or device preferences no longer override it.
+  vhs.setPreset(getVhsPreset("camcorder").id);
   resize();
 
   const params = new URLSearchParams(location.search);
@@ -208,6 +173,7 @@ async function boot() {
       throw new Error(`Invalid geometry coordinates in module ${template.id}`);
     }
   }
+  // Fixed image setting: Exposure 0 EV, i.e. the baked reference exposure.
   const referenceExposure = Math.pow(2, kit.bake.camera?.exposureStops ?? 0);
   renderer.toneMappingExposure = referenceExposure;
   output.uniforms.exposure.value = referenceExposure;
@@ -249,42 +215,12 @@ async function boot() {
     eyeHeight = view.position[1];
     velocity.set(0, 0);
     footsteps.reset();
-    zoom.reset();
     flicker?.reset();
     vhs.invalidate();
     ambience.update(camera.position, world.lights, world.colliders);
   }
+  // Fixed image setting: Viewpoint = Starting point.
   setView(world.spawnAt(0, 0));
-  const viewpoints = [
-    { name: "Starting point", x: 0, z: 0 },
-    { name: "Nearby area east", x: 1, z: 0 },
-    { name: "Nearby area north", x: 0, z: -1 },
-    { name: "Distant district", x: 24, z: -16 },
-  ];
-  const viewSelect = element<HTMLSelectElement>("viewpoint");
-  viewpoints.forEach((view, index) => viewSelect.add(new Option(view.name ?? `View ${index + 1}`, String(index))));
-  viewSelect.addEventListener("change", () => {
-    const view = viewpoints[Number(viewSelect.value)];
-    setView(world.spawnAt(view.x, view.z));
-  });
-  element("reset-view").addEventListener("click", () => { setView(world.spawnAt(0, 0)); viewSelect.value = "0"; });
-
-  function openSettings(open: boolean) {
-    settings.hidden = !open;
-    settingsButton.setAttribute("aria-expanded", String(open));
-    if (open) element("close-settings").focus();
-  }
-  settingsButton.addEventListener("click", () => openSettings(settings.hidden));
-  element("close-settings").addEventListener("click", () => { openSettings(false); settingsButton.focus(); });
-  element<HTMLInputElement>("exposure").addEventListener("input", (event) => {
-    const ev = Number((event.target as HTMLInputElement).value);
-    renderer.toneMappingExposure = referenceExposure * Math.pow(2, ev);
-    output.uniforms.exposure.value = renderer.toneMappingExposure;
-    element("exposure-output").textContent = `${ev > 0 ? "+" : ""}${ev.toFixed(1)} EV`;
-  });
-  element<HTMLSelectElement>("resolution").addEventListener("change", (event) => { resolution = Number((event.target as HTMLSelectElement).value); resize(); });
-  element<HTMLInputElement>("bloom").addEventListener("change", (event) => { bloom.enabled = (event.target as HTMLInputElement).checked; });
-  element<HTMLInputElement>("grain").addEventListener("change", (event) => { grain.enabled = !vhs.enabled && (event.target as HTMLInputElement).checked; });
 
   function setActive(value: boolean, dragMode = touch) {
     if (!entered) value = false;
@@ -296,11 +232,9 @@ async function boot() {
     touchControls.hidden = !value || !dragMode;
     element("stick").hidden = !touch;
     element("touch-hint").textContent = touch ? "Drag the scene to look" : "Drag to look · WASD to walk";
-    if (value) openSettings(false);
-    else {
+    if (!value) {
       keys.clear(); velocity.set(0, 0); stickInput.set(0, 0);
       footsteps.reset();
-      zoom.stop();
       flicker?.reset();
       motion.reset();
       distant.reset();
@@ -313,13 +247,10 @@ async function boot() {
   controls.addEventListener("unlock", () => setActive(false));
   function enterWorld() {
     if (!ready) return;
-    const firstEntry = !entered;
     entered = true;
     title.hidden = true;
     void ambience.start();
-    if (firstEntry) music.enter(); else music.resume();
     void footsteps.prepare();
-    void zoom.prepare();
     void distant.prepare();
     void alarm.prepare();
     void flicker?.prepare();
@@ -338,26 +269,24 @@ async function boot() {
     if (entered) setActive(true, true);
   });
   window.addEventListener("keydown", (event) => {
-    if (!entered && !event.repeat) music.resume();
-    if (event.code === "Escape" && !settings.hidden) { openSettings(false); return; }
     if (!active) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.code === "KeyM") { event.preventDefault(); if (event.repeat) return; ambience.toggle(); if (ambience.enabled) music.resume(); void footsteps.prepare(); void zoom.prepare(); void distant.prepare(); void alarm.prepare(); void flicker?.prepare(); return; }
+    if (event.code === "KeyM") { event.preventDefault(); if (event.repeat) return; toggleSound(); return; }
     if (event.code === "KeyF" && !event.repeat) { event.preventDefault(); if (alarm.interact(0, 0)) alarmHint.hidden = true; return; }
-    if (["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight", "ShiftLeft", "ShiftRight"].includes(event.code)) {
+    if (["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight", "ShiftLeft", "ShiftRight"].includes(event.code)) {
       event.preventDefault(); keys.add(event.code);
     }
     if (event.code === "Escape" && !controls.isLocked) setActive(false);
   });
   window.addEventListener("keyup", (event) => keys.delete(event.code));
-  window.addEventListener("blur", () => { keys.clear(); velocity.set(0, 0); stickInput.set(0, 0); footsteps.reset(); zoom.stop(); flicker?.reset(); motion.reset(); distant.reset(); alarm.reset(); });
+  window.addEventListener("blur", () => { keys.clear(); velocity.set(0, 0); stickInput.set(0, 0); footsteps.reset(); flicker?.reset(); motion.reset(); distant.reset(); alarm.reset(); });
   window.addEventListener("pagehide", () => alarm.reset());
 
   let dragId: number | null = null;
   let dragX = 0;
   let dragY = 0;
   let clickX = 0;
-  let clickY = 0;
+  let clickY = 0;  
   let dragged = false;
   canvas.addEventListener("pointerdown", (event) => {
     if (!active || event.button !== 0 || !event.isPrimary || dragId !== null) return;
@@ -369,7 +298,7 @@ async function boot() {
   canvas.addEventListener("pointermove", (event) => {
     if (event.pointerId !== dragId) return;
     if (Math.hypot(event.clientX - clickX, event.clientY - clickY) > 8) dragged = true;
-    const sensitivity = 0.003 / Math.sqrt(camera.zoom);
+    const sensitivity = 0.003;
     camera.rotation.y -= (event.clientX - dragX) * sensitivity;
     camera.rotation.x = THREE.MathUtils.clamp(camera.rotation.x - (event.clientY - dragY) * sensitivity, -1.4, 1.4);
     dragX = event.clientX; dragY = event.clientY;
@@ -447,21 +376,17 @@ async function boot() {
       moved += distance;
       simulated += delta;
     }
-    zoom.update(elapsed, active ? Number(keys.has("KeyQ")) - Number(keys.has("KeyE")) : 0, ambience.enabled);
-    controls.pointerSpeed = 0.72 / Math.sqrt(camera.zoom);
     if (simulated) motionSpeed = moved / simulated;
     else if (!active) motionSpeed = 0;
     flicker?.update(elapsed, active && document.hasFocus(), ambience.enabled);
     alarm.update(elapsed, active && document.hasFocus(), ambience.enabled);
     distant.update(elapsed, active && document.hasFocus(), ambience.enabled, Math.max(flicker?.threat ?? 0, alarm.threat));
-    music.update(elapsed, distant.tension, active, ambience.enabled);
     motion.update(elapsed, motionSpeed, footsteps.cadence.phase, footsteps.cadence.steps,
-      document.hasFocus() && (active || !settings.hidden), distant.tension);
+      document.hasFocus() && active, distant.tension);
     motion.apply(world.colliders);
     alarmHint.hidden = !active || !alarm.updateView();
     explorationMap.update(time, camera, active);
     ambience.updateListener(camera);
-    grain.uniforms.time.value = time / 1000;
     audioElapsed += elapsed;
     if (audioElapsed >= 0.1) {
       ambience.update(camera.position, world.lights, world.colliders, flicker?.lightState);
@@ -484,10 +409,8 @@ async function boot() {
   document.addEventListener("visibilitychange", () => {
     vhs.setVisible(!document.hidden);
     footsteps.reset();
-    zoom.stop();
     flicker?.reset();
     ambience.visibilityChanged();
-    music.visibilityChanged(document.hidden);
     motion.reset();
     distant.reset();
     keys.clear(); velocity.set(0, 0); stickInput.set(0, 0);
@@ -500,7 +423,6 @@ async function boot() {
     event.preventDefault(); renderer.setAnimationLoop(null);
     vhs.dispose();
     alarm.reset(true);
-    music.visibilityChanged(true);
     showError("The graphics context was interrupted. Reload to restore the scene.");
   });
 
@@ -517,11 +439,9 @@ async function boot() {
       exposure: renderer.toneMappingExposure, resolution: [canvas.width, canvas.height],
       audio: ambience.diagnostics,
       footsteps: footsteps.diagnostics,
-      zoom: zoom.diagnostics,
       motion: motion.diagnostics,
       distant: distant.diagnostics,
       alarm: alarm.diagnostics,
-      music: music.diagnostics,
       flicker: flicker?.diagnostics,
       vhs: vhs.diagnostics,
     }; },
