@@ -19,14 +19,13 @@ export class StreamedWorld extends THREE.EventDispatcher<{ chunkload: LoadedChun
 
   constructor(readonly kit: Kit, readonly seed: string, private prototypes: Map<string, THREE.Object3D>) {
     super();
-    const validLayout = kit.version === 1 ? kit.cellSize === 32
-      : kit.version === 2 && kit.layout === "continuous" && kit.cellSize === 36
-        && Array.isArray(kit.boundaryPassages) && kit.boundaryPassages.length === 3
-        && kit.boundaryPassages.every((passage, index, passages) => passage
-          && Number.isFinite(passage.min) && Number.isFinite(passage.max)
-          && passage.min < passage.max && passage.min >= -kit.cellSize / 2
-          && passage.max <= kit.cellSize / 2
-          && (index === 0 || passage.min >= passages[index - 1].max));
+    const validLayout = kit.version === 2 && kit.layout === "continuous" && kit.cellSize === 36
+      && Array.isArray(kit.boundaryPassages) && kit.boundaryPassages.length === 3
+      && kit.boundaryPassages.every((passage, index, passages) => passage
+        && Number.isFinite(passage.min) && Number.isFinite(passage.max)
+        && passage.min < passage.max && passage.min >= -kit.cellSize / 2
+        && passage.max <= kit.cellSize / 2
+        && (index === 0 || passage.min >= passages[index - 1].max));
     if (!validLayout || !kit.templates.length
       || new Set(kit.templates.map((template) => template.id)).size !== kit.templates.length) {
       throw new Error("Invalid architecture kit");

@@ -34,7 +34,7 @@ export type ReferenceKit = Kit & {
 };
 
 /** Keep baked diffuse illumination separate from crisp material maps and view-dependent specular. */
-export async function loadReferenceAssets(kit: ReferenceKit, manager: THREE.LoadingManager, renderer: THREE.WebGLRenderer, basePath = "/reference/") {
+export async function loadReferenceAssets(kit: ReferenceKit, manager: THREE.LoadingManager, renderer: THREE.WebGLRenderer, basePath: string) {
   if (!kit.materials || !Object.keys(kit.materials).length) throw new Error("Reference material definitions are missing.");
   const images = new Map<string, Promise<THREE.Texture>>();
   const hdrs = new Map<string, Promise<THREE.DataTexture>>();
@@ -68,7 +68,6 @@ export async function loadReferenceAssets(kit: ReferenceKit, manager: THREE.Load
   })));
   const edgeTextures = new Map<string, Promise<THREE.DataTexture>>();
   const profileFor = (family: string): EdgeProfile => {
-    if (kit.version === 1) return { file: "seam-lighting.bin", width: 64, height: 2 };
     const profile = kit.edgeProfiles?.[family];
     if (!profile || !Number.isInteger(profile.width) || profile.width < 2 || profile.width > 1024 || profile.height !== 2) {
       throw new Error(`Invalid continuous lighting profile: ${family}`);

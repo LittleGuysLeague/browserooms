@@ -8,7 +8,7 @@ export type AudioBus = { context: AudioContext; output: GainNode };
 export const BASE_GAIN = 0.2;
 export const NEAR_GAIN = 0.75;
 
-/** One soundtrack, with the strongest visible nearby fixture controlling its gain. */
+/** Ambient audio level follows the strongest visible nearby fixture. */
 export function lightAudioLevel(position: Position, lights: LightEmitter[], colliders: Collider[]) {
   const origin = [position.x, position.y, position.z];
   let nearestSquared = 36;

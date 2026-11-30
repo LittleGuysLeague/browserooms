@@ -3,7 +3,7 @@ export type LightEmitter = { id: string; position: Vec3 };
 
 export type WorldTemplate = {
   id: string;
-  region?: "large" | "medium" | "small";
+  region: "large" | "medium" | "small";
   geometry: string;
   radiance: { file: string; family: string; flipY: boolean }[];
   colliders: { min: number[]; max: number[] }[];
@@ -21,20 +21,16 @@ export type WorldTemplate = {
 };
 
 export type Kit = {
+  version: 2;
+  layout: "continuous";
+  cellSize: 36;
+  boundaryPassages: { min: number; max: number }[];
   templates: WorldTemplate[];
   bake: {
     camera?: { verticalFovDegrees: number; exposureStops: number; viewTransform: string; look: string };
     [key: string]: unknown;
   };
-} & ({
-  version: 1;
-  cellSize: 32;
-} | {
-  version: 2;
-  layout: "continuous";
-  cellSize: 36;
-  boundaryPassages: { min: number; max: number }[];
-});
+};
 
 export type Chunk = {
   id: string;
@@ -65,9 +61,9 @@ function hash(text: string): number {
   return (value ^ (value >>> 16)) >>> 0;
 }
 
-function chunkId(version: Kit["version"], seed: string, x: number | bigint, z: number | bigint): string {
+function chunkId(seed: string, x: number | bigint, z: number | bigint): string {
   // JSON escaping also preserves lone UTF-16 surrogates before URI encoding.
-  return `world-v${version}:${encodeURIComponent(JSON.stringify(seed))}:${x},${z}`;
+  return `world-v2:${encodeURIComponent(JSON.stringify(seed))}:${x},${z}`;
 }
 
 function rotate(position: number[], quarterTurns: number): Vec3 {
@@ -102,11 +98,11 @@ export function describeChunk(seed: string, x: number, z: number, kit: Kit): Chu
   if (!kit.templates.length) throw new RangeError("Kit must contain at least one template");
   x = x || 0;
   z = z || 0;
-  const id = chunkId(kit.version, seed, x, z);
+  const id = chunkId(seed, x, z);
   const home = x === 0 && z === 0;
   const catalog = [...kit.templates].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   let choices = catalog;
-  if (kit.version === 2 && ["large", "medium", "small"].every(region => catalog.some(template => template.region === region))) {
+  if (["large", "medium", "small"].every(region => catalog.some(template => template.region === region))) {
     const distance = Math.max(Math.abs(x), Math.abs(z));
     // The introduction tightens gradually; farther out, districts span several floor patches.
     const district = hash(`${seed}:district:${Math.floor(x / 3)},${Math.floor(z / 3)}`) / 2 ** 32;
@@ -116,9 +112,9 @@ export function describeChunk(seed: string, x: number, z: number, kit: Kit): Chu
   }
   const template = home ? kit.templates[0] : choices[hash(`${id}:template`) % choices.length];
   // Continuous templates share a world-aligned ceiling grid and light lattice.
-  const quarterTurns = home || kit.version === 2 ? 0 : hash(`${id}:rotation`) % 4;
-  const passages = kit.version === 2 ? kit.boundaryPassages : [{ min: -1.2, max: 1.2 }];
-  const portalHeight = kit.version === 2 ? 3 : 2.4;
+  const quarterTurns = 0;
+  const passages = kit.boundaryPassages;
+  const portalHeight = 3;
   const roomId = (relativeId: string) => `${id}/room/${relativeId}`;
   const directions = [
     ["north", 0, -1],
@@ -127,7 +123,7 @@ export function describeChunk(seed: string, x: number, z: number, kit: Kit): Chu
     ["west", -1, 0],
   ] as const;
   return {
-    id, x, z, templateId: template.id, region: template.region ?? "large", quarterTurns,
+    id, x, z, templateId: template.id, region: template.region, quarterTurns,
     rooms: template.rooms.map(room => ({
       id: roomId(room.id),
       bounds: transformCollider(room.bounds, quarterTurns),
@@ -152,14 +148,14 @@ export function describeChunk(seed: string, x: number, z: number, kit: Kit): Chu
       center: [dx === 0 ? (min + max) / 2 : dx * kit.cellSize / 2,
         portalHeight / 2, dz === 0 ? (min + max) / 2 : dz * kit.cellSize / 2] as Vec3,
       // BigInt preserves the exact neighbor ID even at the safe-integer boundary.
-      neighborChunkId: chunkId(kit.version, seed, BigInt(x) + BigInt(dx), BigInt(z) + BigInt(dz)),
+      neighborChunkId: chunkId(seed, BigInt(x) + BigInt(dx), BigInt(z) + BigInt(dz)),
       width: max - min,
       height: portalHeight,
     }))),
   };
 }
 
-export function chunkAt(position: { x: number; z: number }, cellSize = 32): { x: number; z: number } {
+export function chunkAt(position: { x: number; z: number }, cellSize: number): { x: number; z: number } {
   if (!Number.isFinite(position.x) || !Number.isFinite(position.z)
     || !Number.isFinite(cellSize) || cellSize <= 0) {
     throw new RangeError("Position must be finite and cellSize must be finite and positive");

@@ -14,10 +14,11 @@ No upstream editor, codec, Preact, or runtime remote dependency is included.
 
 ## Build
 
-From the project root, run `bash scripts/build_ntsc_wasm.sh`. It checks out and
-builds in a temporary directory, installs the explicitly named Rust toolchain
-without changing the global default, and keeps wasm-bindgen local to the build
-directory. `NTSC_BUILD_DIR` can point to an existing build cache.
+The prebuilt WebAssembly runtime and its generated JavaScript glue are checked
+into this repository and bundled locally by Vite. The source-build helper is not
+included in this checkout, so this repository does not provide a command to
+rebuild the Rust/WebAssembly binary. The pinned upstream revisions and toolchain
+above document the source used for the checked-in runtime.
 
 ## Integration
 
@@ -76,11 +77,10 @@ calls. `EffectOutput.free()` releases the handle, not the engine-owned pixels.
 
 ## Verification And Licenses
 
-`assets/vhs/verify-engine.mjs` runs isolated headless Chrome tests using an
-available Playwright installation (`PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs`).
-It exercises the actual binary, output dimensions/alpha, native/fallback frame
-copies, init/error recovery, busy rejection, settings caching, resource cleanup,
-and a 6,000-frame allocation plateau test. It does not open the application UI.
+This checkout does not include the standalone browser-verification harness or an
+automated test suite. Run `npm run build` to type-check the application and create
+the Vite production bundle. That build does not replace runtime testing of the
+VHS processor or the application UI.
 
 The wrapper is dual MIT/Apache-2.0 licensed. `LICENSE_MIT`, `LICENSE_APACHE`,
 `THIRD_PARTY_LICENSES.txt`, `HIFIJSON_NOTICE.txt`, and `RUST_LIBRARY_COPYRIGHT.html`

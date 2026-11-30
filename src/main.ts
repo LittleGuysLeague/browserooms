@@ -30,7 +30,6 @@ const title = element("title");
 const leave = element<HTMLButtonElement>("leave");
 const loadLabel = element("load-label");
 const progress = element<HTMLProgressElement>("load-progress");
-const performanceLabel = element<HTMLOutputElement>("performance");
 const touchControls = element("touch-controls");
 const touch = matchMedia("(pointer: coarse)").matches;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -72,7 +71,7 @@ async function boot() {
   scene.fog = new THREE.Fog(scene.background, 42, 59);
   const camera = new THREE.PerspectiveCamera(65, 1, 0.05, 60);
   camera.rotation.order = "YXZ";
-  const motion = new CameraMotion(camera, reducedMotion);
+  const motion = new CameraMotion(camera);
   const controls = new PointerLockControls(camera, canvas);
   controls.pointerSpeed = 0.72;
   controls.minPolarAngle = 0.15;
@@ -231,7 +230,6 @@ async function boot() {
     leave.hidden = !value;
     touchControls.hidden = !value || !dragMode;
     element("stick").hidden = !touch;
-    element("touch-hint").textContent = touch ? "Drag the scene to look" : "Drag to look · WASD to walk";
     if (!value) {
       keys.clear(); velocity.set(0, 0); stickInput.set(0, 0);
       footsteps.reset();
@@ -400,9 +398,6 @@ async function boot() {
     frameCount++;
     if (frameTime >= 1) {
       averageMs = frameTime * 1000 / frameCount;
-      performanceLabel.textContent = vhs.enabled
-        ? `${vhs.diagnostics.tapeFps > 0 ? `${Math.round(vhs.diagnostics.tapeFps)} fps tape · ` : ""}${Math.round(vhs.diagnostics.latencyMs)} ms processing`
-        : `${Math.round(1000 / averageMs)} fps · ${Math.round(canvas.width)} × ${Math.round(canvas.height)}`;
       frameTime = 0; frameCount = 0;
     }
   }

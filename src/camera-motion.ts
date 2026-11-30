@@ -32,9 +32,7 @@ export class CameraMotion {
   private renderedPosition = new THREE.Vector3();
   private tension = 0;
 
-  // The second parameter is ignored. It is kept optional only so existing calls
-  // like `new CameraMotion(camera, reducedMotion)` still compile.
-  constructor(private camera: THREE.PerspectiveCamera, _reducedMotion?: boolean) {}
+  constructor(private camera: THREE.PerspectiveCamera) {}
 
   update(seconds: number, speed: number, phase: number, steps: number, enabled: boolean, tension = 0) {
     const dt = Math.max(0.001, Math.min(seconds, 0.1));
@@ -86,14 +84,12 @@ export class CameraMotion {
       Math.sin(this.gait * 2) * walk.bob * 0.18 * weight,
     );
 
-    const zoomDamping = 1 / Math.pow(this.camera.zoom, 0.7);
     this.targetAngles.set(
       walk.rotation * impact * weight + ny * drift + stand.breath * breath * 0.3 * idle - acceleration * walk.inertia * 0.001,
       nx * drift + walk.rotation * stride * weight * 0.22,
       -walk.rotation * stride * weight * 0.7 + nz * drift * 0.5 - THREE.MathUtils.clamp(yawChange / dt, -2, 2) * walk.inertia * this.blend * 0.004,
-    ).multiplyScalar(zoomDamping);
+    );
 
-    this.targetOffset.multiplyScalar(1 / Math.pow(this.camera.zoom, 0.25));
     const smoothing = 1 - Math.exp(-14 * dt);
     this.offset.lerp(this.targetOffset, smoothing);
     this.angles.lerp(this.targetAngles, smoothing);
